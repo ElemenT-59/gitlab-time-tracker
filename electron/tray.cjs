@@ -3,10 +3,10 @@ const path = require('path')
 
 function createTray(win, showWindow) {
   const mac = process.platform === 'darwin'
-  const size = mac ? 18 : 32
-  const icon = nativeImage.createFromPath(path.join(__dirname, '../dist/favicon.png'))
+  const icon = nativeImage.createFromPath(path.join(__dirname, mac ? 'trayTemplate.png' : '../dist/favicon.png'))
   if (icon.isEmpty()) throw new Error('Не найдена иконка приложения')
-  const tray = new Tray(icon.resize({ width: size, height: size }))
+  if (mac) icon.setTemplateImage(true)
+  const tray = new Tray(mac ? icon : icon.resize({ width: 32, height: 32 }))
   let menu
   let hasSummary = false
   let pendingOpen
