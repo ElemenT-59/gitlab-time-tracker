@@ -6,7 +6,7 @@ import DailyBarChart from './components/DailyBarChart.jsx'
 import ProjectBreakdown from './components/ProjectBreakdown.jsx'
 import DayList from './components/DayList.jsx'
 import { fetchTimelogs, GitlabApiError } from './lib/gitlabApi.js'
-import { loadSettings, saveSettings, loadThemePreference, saveThemePreference } from './lib/storage.js'
+import { refreshMinutes, loadSettings, saveSettings, loadThemePreference, saveThemePreference } from './lib/storage.js'
 import { datesBetween, dayCount, resolvePreset, startOfDay, startOfWeek, toISODate } from './lib/dateUtils.js'
 import { queryDates, traySummary } from './lib/traySummary.js'
 
@@ -114,7 +114,7 @@ export default function App() {
     })
 
     if (tray) {
-      tray.update({ status: 'loading' })
+      tray.update({ status: 'loading', minutes: refreshMinutes(settings) })
       const coversWeek = range.start <= week.start && range.end >= week.end
       const summary = coversWeek ? dashboard : load(week)
       summary.then(nodes => {
@@ -128,7 +128,10 @@ export default function App() {
   }, [settings, range, revision])
 
   useEffect(() => {
-    if (settings && !loading) return tray?.onRefresh(refresh)
+    if (!settings || loading) return
+    if (tray) return tray.onRefresh(refresh)
+    const timer = setTimeout(refresh, refreshMinutes(settings) * 60_000)
+    return () => clearTimeout(timer)
   }, [settings, loading, refresh])
 
   function handleRangeChange(key, customRange) {

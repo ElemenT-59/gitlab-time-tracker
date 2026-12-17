@@ -1,6 +1,12 @@
 const SETTINGS_KEY = 'gitlab-time-tracker:settings'
 const THEME_KEY = 'gitlab-time-tracker:theme'
 
+export const refreshIntervals = [1, 5, 10, 15, 30, 60]
+
+export function refreshMinutes(settings) {
+  return refreshIntervals.includes(settings?.refreshMinutes) ? settings.refreshMinutes : 5
+}
+
 export function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)

@@ -104,7 +104,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font-family: inherit;
 }
 
@@ -240,7 +241,7 @@ a {
   color: var(--text-muted);
 }
 
-.field input {
+.field :is(input, select) {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-primary);
@@ -250,7 +251,7 @@ a {
   outline: none;
 }
 
-.field input:focus {
+.field :is(input, select):focus {
   border-color: var(--series-1);
 }
 
