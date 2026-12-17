@@ -7,7 +7,10 @@ import ProjectBreakdown from './components/ProjectBreakdown.jsx'
 import DayList from './components/DayList.jsx'
 import { fetchTimelogs, GitlabApiError } from './lib/gitlabApi.js'
 import { loadSettings, saveSettings, loadThemePreference, saveThemePreference } from './lib/storage.js'
-import { datesBetween, dayCount, resolvePreset, toISODate } from './lib/dateUtils.js'
+import { datesBetween, dayCount, resolvePreset, startOfDay, startOfWeek, toISODate } from './lib/dateUtils.js'
+import { queryDates, traySummary } from './lib/traySummary.js'
+
+const tray = window.trackerTray
 
 const SERIES_VARS = [
   '--series-1',
@@ -77,35 +80,56 @@ export default function App() {
     }
   }, [theme])
 
-  const runSync = useCallback(
-    async (activeSettings, activeRange) => {
-      if (!activeSettings) return
-      setLoading(true)
-      setError('')
-      try {
-        const nodes = await fetchTimelogs(activeSettings, {
-          username: activeSettings.username,
-          startDate: toISODate(activeRange.start),
-          endDate: toISODate(activeRange.end),
-        })
-        setTimelogs(nodes)
-        setLastSynced(new Date())
-      } catch (err) {
-        const message = err instanceof GitlabApiError ? err.message : 'Не удалось загрузить данные из GitLab.'
-        setError(message)
-      } finally {
-        setLoading(false)
-      }
-    },
-    [],
-  )
+  const [revision, setRevision] = useState(0)
+  const refresh = useCallback(() => {
+    if (presetKey !== 'custom') setRange(resolvePreset(presetKey))
+    setRevision(value => value + 1)
+  }, [presetKey])
 
   useEffect(() => {
-    if (settings) {
-      runSync(settings, range)
+    if (!settings) {
+      tray?.update({ status: 'disconnected' })
+      return
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, range.start?.getTime(), range.end?.getTime()])
+
+    let cancelled = false
+    const now = new Date()
+    const week = { start: startOfWeek(now), end: startOfDay(now) }
+    const load = period => fetchTimelogs(settings, {
+      username: settings.username,
+      ...queryDates(period),
+    })
+
+    setLoading(true)
+    setError('')
+    const dashboard = load(range)
+    dashboard.then(nodes => {
+      if (cancelled) return
+      setTimelogs(nodes)
+      setLastSynced(new Date())
+    }).catch(err => {
+      if (!cancelled) setError(err instanceof GitlabApiError ? err.message : 'Не удалось загрузить данные из GitLab.')
+    }).finally(() => {
+      if (!cancelled) setLoading(false)
+    })
+
+    if (tray) {
+      tray.update({ status: 'loading' })
+      const coversWeek = range.start <= week.start && range.end >= week.end
+      const summary = coversWeek ? dashboard : load(week)
+      summary.then(nodes => {
+        if (!cancelled) tray.update(traySummary(nodes, new Date()))
+      }).catch(() => {
+        if (!cancelled) tray.update({ status: 'error' })
+      })
+    }
+
+    return () => { cancelled = true }
+  }, [settings, range, revision])
+
+  useEffect(() => {
+    if (settings && !loading) return tray?.onRefresh(refresh)
+  }, [settings, loading, refresh])
 
   function handleRangeChange(key, customRange) {
     setPresetKey(key)
@@ -159,7 +183,7 @@ export default function App() {
         <div className="app-header__controls">
           {settings && <DateRangePicker presetKey={presetKey} range={range} onChange={handleRangeChange} />}
           {settings && (
-            <button className="btn" onClick={() => runSync(settings, range)} disabled={loading}>
+            <button className="btn" onClick={refresh} disabled={loading}>
               {loading ? <span className="spinner" /> : '⟳'} Синхронизировать
             </button>
           )}
@@ -190,7 +214,7 @@ export default function App() {
       {error && (
         <div className="error-banner">
           <span>{error}</span>
-          <button className="btn" onClick={() => runSync(settings, range)}>
+          <button className="btn" onClick={refresh}>
             Повторить
           </button>
         </div>

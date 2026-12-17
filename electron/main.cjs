@@ -1,4 +1,5 @@
 const { app, BrowserWindow } = require('electron')
+const createTray = require('./tray.cjs')
 const path = require('path')
 const http = require('http')
 const fs = require('fs')
@@ -136,6 +137,14 @@ function startServer() {
 }
 
 let mainWindow
+let quitting = false
+
+function showWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
 
 async function createWindow() {
   const port = await startServer()
@@ -148,6 +157,7 @@ async function createWindow() {
     title: 'GitLab Time Tracker',
     backgroundColor: '#f9f9f7',
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
     },
@@ -155,17 +165,30 @@ async function createWindow() {
 
   if (process.platform === 'win32') mainWindow.setMenu(null)
 
+  if (['darwin', 'win32'].includes(process.platform)) {
+    try {
+      createTray(mainWindow, showWindow)
+      mainWindow.on('minimize', () => mainWindow.hide())
+      mainWindow.on('close', (event) => {
+        if (quitting) return
+        event.preventDefault()
+        mainWindow.hide()
+      })
+    } catch (err) {
+      // Keep native window controls usable if tray initialization fails.
+      console.error('Не удалось создать значок в трее', err)
+    }
+  }
+
   mainWindow.loadURL(`http://127.0.0.1:${port}`)
 }
 
-app.whenReady().then(() => {
-  createWindow()
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
-})
-
-app.on('window-all-closed', () => {
+if (!app.requestSingleInstanceLock()) {
   app.quit()
-})
+} else {
+  app.on('second-instance', showWindow)
+  app.on('activate', showWindow)
+  app.on('before-quit', () => { quitting = true })
+  app.on('window-all-closed', () => app.quit())
+  app.whenReady().then(createWindow)
+}
